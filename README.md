@@ -1,3 +1,17 @@
+# bobspoofer
+
+Open `bobspoofer.sln` in Visual Studio to build the Windows Forms app.
+
+Before each **Spoof**, the app saves a dated copy in `%LOCALAPPDATA%\bobspoofer\Backups`.
+To roll back, click **Restore** and choose the date and time. The copy applies to the
+Windows user, the C: volume and the network adapter it was taken from. The old
+single-slot registry backup is retained separately and is not included in this list.
+
+Restart Windows before taking another backup if the C: serial was changed. A
+restore can still be selected before restarting.
+
+## Original project notes
+
 # PLUTONIUM SPOOFER TUTORIAL
 
 ```css

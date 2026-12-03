@@ -1,159 +1,124 @@
-﻿Public Class Form1
+﻿Option Strict On
+Option Explicit On
+Option Infer On
 
-    Private Async Sub Form1_Load(sender As Object, e As EventArgs) Handles MyBase.Load
+Imports System.IO
 
-        'fix problem avec le .net metro UI
+Public Class Form1
+    Private busy As Boolean
+    Private ReadOnly adapters As New List(Of AdapterChoice)
+
+    Private Sub Form1_Load(sender As Object, e As EventArgs) Handles MyBase.Load
+        Text = "bobspoofer"
         ListWriteBox.ForeColor = Color.FromArgb(170, 170, 170)
         MetroSetComboBox1.ForeColor = Color.FromArgb(170, 170, 170)
         MetroSetComboBox1.SelectedItemBackColor = Color.FromArgb(34, 34, 34)
         MetroSetComboBox1.SelectedItemForeColor = Color.FromArgb(170, 170, 170)
-        'fix problem avec le .net metro UI
 
-        Dim num1 As Integer = 0
-        Dim num2 As Integer = 0
-
-        Do Until num1 And num2 = 99
-
-            Await Task.Delay(1)
-
-            If My.Computer.Registry.LocalMachine.OpenSubKey(LocaMacAddress & "00" & num1 & num2) Is Nothing Then
-
-                num2 += 1
-
-            Else
-
-                Dim result As String = My.Computer.Registry.GetValue("HKEY_LOCAL_MACHINE\" & LocaMacAddress & "00" & num1 & num2, "DriverDesc", "")
-
-                MetroSetComboBox1.Items.Add("(" & num1 & num2 & ")" & Space(1) & result)
-
-                If num2 >= 9 Then
-
-                    num1 += 1
-                    num2 = 0
-
-                End If
-
-                num2 += 1
-
-            End If
-
-        Loop
-
-        MetroSetComboBox1.SelectedIndex = 0
-
-        ListWriteBox.Items.Add("● Welcome to Plutonium Spoofer")
-
-        If My.Computer.Registry.LocalMachine.OpenSubKey("SOFTWARE\Spoofer") IsNot Nothing Then
-            Button3.Visible = True
-        End If
-
+        Button3.Text = "Restore"
         Label1.Visible = False
         Button1.Visible = True
+        Button3.Visible = True
         MetroSetComboBox1.Visible = True
-        ListWriteBox.AllowDrop = True
-        MetroSetComboBox1.AllowDrop = True
+        RefreshControls()
+        Log("Welcome to bobspoofer")
 
+        Try
+            adapters.AddRange(AdapterChoice.List())
+            For Each adapter In adapters
+                MetroSetComboBox1.Items.Add(adapter.ToString())
+            Next
+            If MetroSetComboBox1.Items.Count = 0 Then Log("No network adapters found.")
+        Catch ex As Exception
+            Log(ex.Message)
+        End Try
+    End Sub
+
+    Private Sub RefreshControls()
+        Button1.Enabled = Not busy AndAlso MetroSetComboBox1.SelectedIndex >= 0
+        Button2.Enabled = Not busy
+        Button3.Enabled = Not busy
+        MetroSetComboBox1.Enabled = Not busy
+    End Sub
+
+    Private Sub Log(message As String)
+        ListWriteBox.Items.Add("● " & message)
     End Sub
 
     Private Sub Button2_Click(sender As Object, e As EventArgs) Handles Button2.Click
-
-        Application.Exit()
-
+        Close()
     End Sub
 
-    Private Sub Button1_Click(sender As Object, e As EventArgs) Handles Button1.Click
-
-        SPOOF.Spoof()
-
+    Private Sub PreventCloseWhileBusy(sender As Object, e As FormClosingEventArgs) Handles MyBase.FormClosing
+        If busy AndAlso e.CloseReason = CloseReason.UserClosing Then e.Cancel = True
     End Sub
 
-    Private Sub MetroSetComboBox_SelectedIndexChanged(sender As Object, e As EventArgs) Handles MetroSetComboBox1.SelectedIndexChanged
-
-        Dim length As Integer = MetroSetComboBox1.SelectedItem.ToString.Length - 4
-        resultNumbMacAddress = MetroSetComboBox1.SelectedItem.ToString.Remove(4, length).Replace("(", Nothing).Replace(")", Nothing)
-
+    Private Sub AdapterChanged(sender As Object, e As EventArgs) Handles MetroSetComboBox1.SelectedIndexChanged
+        RefreshControls()
     End Sub
 
-    Private Sub MetroSetComboBox1_SelectedIndexChanged(sender As Object, e As EventArgs) Handles MetroSetComboBox1.SelectedIndexChanged
-
-        Focus() 'fix text bizarre
-
+    Private Async Sub Button1_Click(sender As Object, e As EventArgs) Handles Button1.Click
+        Dim index = MetroSetComboBox1.SelectedIndex
+        If busy OrElse index < 0 OrElse index >= adapters.Count Then Return
+        Dim adapter = adapters(index)
+        Await RunOperation(
+            Sub(progress) SPOOF.ApplySpoof(adapter, progress),
+            "Changes applied. Restart Windows now?")
     End Sub
 
-    Private Sub MouseEnter(sender As Object, e As EventArgs) Handles Button2.MouseEnter
-
-        If sender.Name = Button2.Name Then
-            sender.ForeColor = Color.FromArgb(170, 170, 110)
-        End If
-
-    End Sub
-
-    Private Sub MouseLeave(sender As Object, e As EventArgs) Handles Button2.MouseLeave
-
-        If sender.Name = Button2.Name Then
-            sender.ForeColor = Color.FromArgb(170, 170, 170)
-        End If
-
-    End Sub
-
-    Public Sub OutputHandler(sender As Object, e As DataReceivedEventArgs)
-
-        If Not String.IsNullOrEmpty(e.Data) Then
-
-            Dim ez As String = e.Data
-            If ez = "VolumeId v2.1 - Set disk volume id" Or ez = "Copyright (C) 1997-2016 Mark Russinovich" Or ez = "Sysinternals - www.sysinternals.com" Then
-
-                Exit Sub
-
+    Private Async Sub Button3_Click(sender As Object, e As EventArgs) Handles Button3.Click
+        Dim selectedFile As String
+        Try
+            If Not Directory.Exists(StateBackup.DirectoryPath) OrElse
+                Not Directory.EnumerateFiles(StateBackup.DirectoryPath, "*.backup").Any() Then
+                Log("No dated backups found.")
+                Return
             End If
 
-            If ez.Contains("Volume Serial Number is") Then
+            Using picker As New OpenFileDialog With {
+                .Title = "Choose a backup by date and time",
+                .InitialDirectory = StateBackup.DirectoryPath,
+                .Filter = "bobspoofer backups (*.backup)|*.backup",
+                .CheckFileExists = True,
+                .RestoreDirectory = True
+            }
+                If picker.ShowDialog(Me) <> DialogResult.OK Then Return
+                selectedFile = picker.FileName
+            End Using
+        Catch ex As Exception
+            Log(ex.Message)
+            Return
+        End Try
 
-                Dim wordtofind As String = "is"
-                Dim findval = ez.IndexOf(wordtofind)
-                SPOOF.volOlderValue = ez.Substring(findval + wordtofind.Length, ez.Length - wordtofind.Length - findval).ToString()
+        If MessageBox.Show(Me, "Restore " & Path.GetFileNameWithoutExtension(selectedFile) & "?",
+                           Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                           MessageBoxDefaultButton.Button2) <> DialogResult.Yes Then Return
+        Await RunOperation(
+            Sub(progress) SPOOF.RestoreBackup(selectedFile, progress),
+            "Restore completed. Restart Windows now to apply the saved C: serial?")
+    End Sub
 
-                My.Computer.Registry.SetValue("HKEY_LOCAL_MACHINE\SOFTWARE\Spoofer",
-      "VolumeId", volOlderValue.ToString())
-
+    Private Async Function RunOperation(operation As Action(Of IProgress(Of String)), restartPrompt As String) As Task
+        busy = True
+        RefreshControls()
+        Try
+            Dim progress As IProgress(Of String) = New Progress(Of String)(AddressOf Log)
+            Await Task.Run(Sub() operation(progress))
+            Log("Done. A Windows restart may be needed.")
+            If MessageBox.Show(Me, restartPrompt, Text, MessageBoxButtons.YesNo,
+                               MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) = DialogResult.Yes Then
+                Using restart = Process.Start(New ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /t 0") With {
+                    .UseShellExecute = False,
+                    .CreateNoWindow = True
+                })
+                End Using
             End If
-
-            ListWriteBox.Items.Add("●" & ez)
-
-        End If
-
-    End Sub
-
-
-    Public Sub RunCommandCom(command As String, arguments As String, permanent As Boolean)
-
-        Dim p As Process = New Process()
-        Dim pi As ProcessStartInfo = New ProcessStartInfo()
-        p.StartInfo = pi
-
-        AddHandler p.OutputDataReceived, AddressOf OutputHandler
-
-        With p.StartInfo
-            .FileName = "cmd.exe"
-            .Arguments = " " + If(permanent = True, "/K", "/C") + " " + command + " " + arguments
-
-            .RedirectStandardOutput = True
-            .RedirectStandardError = True
-            .RedirectStandardInput = True
-            .UseShellExecute = False
-            .CreateNoWindow = True
-
-        End With
-
-        p.Start()
-
-        p.BeginOutputReadLine()
-
-    End Sub
-
-    Private Sub Button3_Click(sender As Object, e As EventArgs) Handles Button3.Click
-
-        SPOOF.SpoofOriginal()
-
-    End Sub
+        Catch ex As Exception
+            Log(ex.Message)
+            MessageBox.Show(Me, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error)
+        Finally
+            busy = False
+            RefreshControls()
+        End Try
+    End Function
 End Class

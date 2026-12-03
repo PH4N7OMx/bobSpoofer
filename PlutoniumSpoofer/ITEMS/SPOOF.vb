@@ -1,257 +1,119 @@
-﻿Imports System.IO
+﻿Option Strict On
+Option Explicit On
+Option Infer On
+
+Imports System.IO
 Imports System.Threading
+Imports Microsoft.Win32
 
 Module SPOOF
+    Private Const PendingVolumeKey As String = "SOFTWARE\bobspoofer\VolumeChangePending"
 
-    Public LocaprodID As String = "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion"
-    Public LocaMachID As String = "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Cryptography"
-    Public LocaMachName As String = "HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\ComputerName\ComputerName"
-    Public LocaMacAddress As String = "SYSTEM\ControlSet001\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}\"
-    Public New_ProdID As String
-    Public New_MachID As String
-    Public New_MachNAME As String
-    Public New_MacAdress As String
-    Public Started As Boolean = False
-    Public resultNumbMacAddress As String
-    Public resultNumbVolumeId As String
-    Public volOlderValue As String
+    Friend Sub ApplySpoof(selectedAdapter As AdapterChoice, progress As IProgress(Of String))
+        RunExclusive(
+            Sub()
+                Using pending = Registry.LocalMachine.OpenSubKey(PendingVolumeKey)
+                    If pending IsNot Nothing Then
+                        Throw New InvalidOperationException("Restart Windows before taking another backup. The C: serial may still show its previous value.")
+                    End If
+                End Using
 
-    Dim proc As New Process()
+                Dim adapter = AdapterChoice.List().Find(Function(item) item.Id = selectedAdapter.Id)
+                If adapter Is Nothing Then Throw New InvalidOperationException("The selected adapter is no longer available.")
 
-    Public Async Sub Spoof()
-
-        Try
-
-            If Started = True Then
-                Form1.ListWriteBox.Items.Add("● The spoofer is already started")
-                Exit Sub
-            Else
-                Started = True
-            End If
-
-            Form1.ListWriteBox.Items.Add("● Starting SPOOFER in 5 seconds")
-
-            Await Delay() 'WAIT 5 SECONDES
-
-            If My.Computer.Registry.LocalMachine.OpenSubKey("SOFTWARE\Spoofer") Is Nothing Then
-                My.Computer.Registry.SetValue("HKEY_LOCAL_MACHINE\SOFTWARE\Spoofer",
-"prodID", My.Computer.Registry.GetValue(LocaprodID, "ProductId", ""))
-
-                My.Computer.Registry.SetValue("HKEY_LOCAL_MACHINE\SOFTWARE\Spoofer",
-      "MachineGUID", My.Computer.Registry.GetValue(LocaMachID, "MachineGuid", ""))
-
-                My.Computer.Registry.SetValue("HKEY_LOCAL_MACHINE\SOFTWARE\Spoofer",
-      "ComputerName", My.Computer.Registry.GetValue(LocaMachName, "ComputerName", ""))
-
-                My.Computer.Registry.SetValue("HKEY_LOCAL_MACHINE\SOFTWARE\Spoofer",
-      "MacAddress", My.Computer.Registry.GetValue("HKEY_LOCAL_MACHINE\" & LocaMacAddress & "00" & resultNumbMacAddress, "NetworkAddress", ""))
-
-                Form1.RunCommandCom("vol c:", "", False)
-            End If
-
-            Await ProdID()
-            Await MachineGUID()
-            Await MachineNAME()
-            Await MacAddress()
-
-            Await VolumeId()
-
-            Await LOG()
-
-            Dim messaging As Integer = MsgBox("Would do you want to restart your computer now ?", MsgBoxStyle.YesNo)
-
-            If messaging = vbYes Then
-
-                Shell("Shutdown -r -t 1", vbHide)
-
-            End If
-
-            Started = False
-
-        Catch ex As Exception
-
-        End Try
-
+                StateBackup.EnsureWritable(adapter)
+                Dim backup = StateBackup.Capture(adapter).Save()
+                progress.Report("Backup saved: " & Path.GetFileNameWithoutExtension(backup))
+                Try
+                    ChangeVolumeSerial(RANDOMG.generateRandomVolumeId())
+                    WriteString(StateBackup.ProductKey, "ProductId", RANDOMG.generateRandomProductID())
+                    WriteString(StateBackup.MachineKey, "MachineGuid", RANDOMG.generateRandomMachineGUID())
+                    WriteString(StateBackup.NameKey, "ComputerName", RANDOMG.generateRandomMachineName())
+                    WriteString(adapter.KeyPath, "NetworkAddress", RANDOMG.generateMacAddress())
+                Catch ex As Exception
+                    Throw New InvalidOperationException("Changes may be partial. Restore the backup " &
+                                                        Path.GetFileNameWithoutExtension(backup) & ". " & ex.Message, ex)
+                End Try
+            End Sub)
     End Sub
 
-    Public Async Sub SpoofOriginal()
-
-        Try
-
-            If Started = True Then
-                Form1.ListWriteBox.Items.Add("● The spoofer is already started")
-                Exit Sub
-            Else
-                Started = True
-            End If
-
-            Form1.ListWriteBox.Items.Add("● Starting SPOOFER in 5 seconds")
-
-            Await Delay() 'WAIT 5 SECONDES
-
-            My.Computer.Registry.SetValue(LocaprodID,
-      "ProductId", My.Computer.Registry.GetValue("HKEY_LOCAL_MACHINE\SOFTWARE\Spoofer", "prodID", ""))
-
-            My.Computer.Registry.SetValue(LocaMachID,
-      "MachineGuid", My.Computer.Registry.GetValue("HKEY_LOCAL_MACHINE\SOFTWARE\Spoofer", "MachineGUID", ""))
-
-            My.Computer.Registry.SetValue(LocaMachName,
-      "ComputerName", My.Computer.Registry.GetValue("HKEY_LOCAL_MACHINE\SOFTWARE\Spoofer", "ComputerName", ""))
-
-            My.Computer.Registry.SetValue("HKEY_LOCAL_MACHINE\" & LocaMacAddress & "00" & resultNumbMacAddress,
-      "NetworkAddress", My.Computer.Registry.GetValue("HKEY_LOCAL_MACHINE\SOFTWARE\Spoofer", "MacAddress", ""))
-
-            Dim Paths As String = Path.Combine(Path.GetTempPath(), "Volumeid.exe")
-            File.WriteAllBytes(Paths, My.Resources.Volumeid)
-            Process.Start(Paths)
-
-            My.Computer.Registry.SetValue("HKEY_CURRENT_USER\Software\Sysinternals\VolumeID\", "EulaAccepted", "1")
-
-            resultNumbVolumeId = My.Computer.Registry.GetValue("HKEY_LOCAL_MACHINE\SOFTWARE\Spoofer", "VolumeId", "")
-
-            Form1.RunCommandCom(Paths, "c: " & resultNumbVolumeId, False)
-
-            Await LOG()
-
-
-            My.Computer.Registry.LocalMachine.DeleteSubKey(
-    "Software\Spoofer")
-
-
-
-            Dim messaging As Integer = MsgBox("Would do you want to restart your computer now ?", MsgBoxStyle.YesNo)
-
-            If messaging = vbYes Then
-
-                Shell("Shutdown -r -t 1", vbHide)
-
-            End If
-
-            Started = False
-
-        Catch ex As Exception
-
-        End Try
-
+    Friend Sub RestoreBackup(file As String, progress As IProgress(Of String))
+        RunExclusive(
+            Sub()
+                Dim backup = StateBackup.Load(file)
+                Dim adapter = backup.ResolveAdapter()
+                progress.Report("Restoring: " & Path.GetFileNameWithoutExtension(file))
+                Try
+                    Try
+                        ChangeVolumeSerial(backup.VolumeSerial)
+                    Finally
+                        backup.RestoreEula()
+                    End Try
+                    backup.RestoreRegistry(adapter)
+                Catch ex As Exception
+                    Throw New InvalidOperationException("Restore may be partial. The backup is still available to retry. " & ex.Message, ex)
+                End Try
+            End Sub)
     End Sub
 
-    Public Async Function Delay() As Task
-
-        Dim val As Integer = 0
-        Do Until val = 5
-
-            Await Task.Delay(1000)
-
-            val += 1
-
-        Loop
-    End Function
-
-    Public Async Function ProdID() As Task
-
-        Form1.ListWriteBox.Items.Add("● Spoofing Product Id")
-
-        Await Task.Delay(200)
-
-        Form1.ListWriteBox.Items.Add("● Old: " & My.Computer.Registry.GetValue(LocaprodID, "ProductId", ""))
-
-        Await Task.Delay(200)
-
-        New_ProdID = (RANDOMG.generateRandomProductID)
-        My.Computer.Registry.SetValue(LocaprodID, "ProductId", New_ProdID)
-        Form1.ListWriteBox.Items.Add("● New: " & My.Computer.Registry.GetValue(LocaprodID, "ProductId", ""))
-
-    End Function
-
-    Public Async Function MachineGUID() As Task
-
-        Form1.ListWriteBox.Items.Add("● Spoofing Machine GUID")
-
-        Await Task.Delay(200)
-
-        Form1.ListWriteBox.Items.Add("● Old: " & My.Computer.Registry.GetValue(LocaMachID, "MachineGuid", ""))
-
-        Await Task.Delay(200)
-
-        New_MachID = (RANDOMG.generateRandomMachineGUID)
-        My.Computer.Registry.SetValue(LocaMachID, "MachineGuid", New_MachID)
-        Form1.ListWriteBox.Items.Add("● New: " & My.Computer.Registry.GetValue(LocaMachID, "MachineGuid", ""))
-
-
-
-    End Function
-
-    Public Async Function MachineNAME() As Task
-
-        Form1.ListWriteBox.Items.Add("● Spoofing Machine Name")
-
-        Await Task.Delay(200)
-
-        Form1.ListWriteBox.Items.Add("● Old: " & My.Computer.Registry.GetValue(LocaMachName, "ComputerName", ""))
-
-        Await Task.Delay(200)
-
-        New_MachNAME = (RANDOMG.generateRandomMachineName)
-        My.Computer.Registry.SetValue(LocaMachName, "ComputerName", New_MachNAME)
-        Form1.ListWriteBox.Items.Add("● New: " & My.Computer.Registry.GetValue(LocaMachName, "ComputerName", ""))
-
-
-
-    End Function
-
-    Public Async Function MacAddress() As Task
-
-        Form1.ListWriteBox.Items.Add("● Spoofing Mac Address")
-
-        Await Task.Delay(200)
-
-        Form1.ListWriteBox.Items.Add("● Old: " & My.Computer.Registry.GetValue("HKEY_LOCAL_MACHINE\" & LocaMacAddress & "00" & resultNumbMacAddress, "NetworkAddress", ""))
-
-        Await Task.Delay(200)
-
-        New_MacAdress = (RANDOMG.generateMacAddress)
-        My.Computer.Registry.SetValue("HKEY_LOCAL_MACHINE\" & LocaMacAddress & "00" & resultNumbMacAddress, "NetworkAddress", New_MacAdress)
-        Form1.ListWriteBox.Items.Add("● New: " & My.Computer.Registry.GetValue("HKEY_LOCAL_MACHINE\" & LocaMacAddress & "00" & resultNumbMacAddress, "NetworkAddress", ""))
-
-
-
-    End Function
-
-    Public Async Function LOG() As Task
-
-        For i As Integer = 0 To Form1.ListWriteBox.Items.Count
-
+    Private Sub RunExclusive(action As Action)
+        Using gate As New Mutex(False, "Global\bobspoofer.settings")
             Try
-
-                Dim line As String = Form1.ListWriteBox.Items(i).ToString
-
-                Dim write As New IO.StreamWriter("LOG.txt", True)
-
-                write.WriteLine(DateTime.Now & Space(1) & line)
-                write.Close()
-
-            Catch ex As Exception
-
-                Exit For
-
+                If Not gate.WaitOne(0) Then Throw New InvalidOperationException("Another bobspoofer operation is in progress.")
+            Catch ex As AbandonedMutexException
+                ' The interrupted process released the lock.
             End Try
+            Try
+                action()
+            Finally
+                gate.ReleaseMutex()
+            End Try
+        End Using
+    End Sub
 
-        Next
+    Private Sub WriteString(path As String, name As String, value As String)
+        Using key = Registry.LocalMachine.OpenSubKey(path, writable:=True)
+            If key Is Nothing Then Throw New IOException("Missing registry key " & path)
+            key.SetValue(name, value, RegistryValueKind.String)
+        End Using
+    End Sub
 
-    End Function
+    Private Sub ChangeVolumeSerial(serial As String)
+        Dim folder = Path.Combine(Path.GetTempPath(), "bobspoofer-" & Guid.NewGuid().ToString("N"))
+        Dim executable = Path.Combine(folder, "Volumeid.exe")
+        Directory.CreateDirectory(folder)
+        Try
+            File.WriteAllBytes(executable, My.Resources.Volumeid)
+            Using key = Registry.CurrentUser.CreateSubKey(StateBackup.EulaKey)
+                key.SetValue("EulaAccepted", 1, RegistryValueKind.DWord)
+            End Using
 
-    Public Async Function VolumeId() As Task
+            ' Windows may keep returning the old NTFS serial until a restart.
+            Using pending = Registry.LocalMachine.CreateSubKey(PendingVolumeKey, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryOptions.Volatile)
+                If pending Is Nothing Then Throw New IOException("Cannot record the pending C: serial change.")
+            End Using
 
-        Dim Paths As String = Path.Combine(Path.GetTempPath(), "Volumeid.exe")
-        File.WriteAllBytes(Paths, My.Resources.Volumeid)
-        Process.Start(Paths)
-
-        My.Computer.Registry.SetValue("HKEY_CURRENT_USER\Software\Sysinternals\VolumeID\", "EulaAccepted", "1")
-
-        resultNumbVolumeId = generateRandomVolumeId()
-
-        Form1.RunCommandCom(Paths, "c: " & resultNumbVolumeId, False)
-
-    End Function
-
+            Dim info As New ProcessStartInfo(executable, StateBackup.VolumeRoot.Substring(0, 2) & " " & serial) With {
+                .UseShellExecute = False,
+                .CreateNoWindow = True
+            }
+            Using worker = Process.Start(info)
+                If worker Is Nothing Then Throw New IOException("Could not start VolumeID.")
+                If Not worker.WaitForExit(30000) Then
+                    If Not worker.HasExited Then worker.Kill()
+                    Throw New IOException("VolumeID did not complete in time.")
+                End If
+                If worker.ExitCode <> 0 Then Throw New IOException("VolumeID exited with code " & worker.ExitCode.ToString() & ".")
+            End Using
+        Finally
+            Try
+                File.Delete(executable)
+                Directory.Delete(folder)
+            Catch ex As IOException
+                ' The temporary helper may still be closing.
+            Catch ex As UnauthorizedAccessException
+                ' Cleanup must not hide the operation result.
+            End Try
+        End Try
+    End Sub
 End Module
